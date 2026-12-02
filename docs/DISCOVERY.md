@@ -129,3 +129,22 @@ Wiring a researcher next means one of two things:
   - SEC EDGAR filings and company facts as a research scraper;
   - Nasdaq's screener JSON (whole-universe sector and market cap in one call);
   - IPO and dividend calendars.
+
+## Daily automatic paper trading
+
+Off by default. Switch it on with the **Run daily and paper-trade the top picks** box at the top of the Discover page, or `PUT /api/v1/discovery/autotrade {"autotrade": true}` (API token required). Switching it on also switches on the 10:00 ET scheduled Discovery run (`swarm.discovery_schedule`).
+
+Each NYSE trading day, between 10:00 and 15:30 New York time, once that day's Discovery run has **completed** (the scheduled run or one you started by hand):
+
+1. Take 10 symbols from the run: by default the top 5 by growth score and the top 5 by hold score, de-duplicated and back-filled from further down both lists (`autotradeMix`: `growth5_hold5`, `growth10` or `hold10`).
+2. Skip any symbol that already has an automatic pick in progress or a live paper session from an earlier pick.
+3. Stop at the open-session cap (`autotradeMaxOpen`, default 30, 1–100).
+4. Hand the rest to automatic strategy selection (`POST /strategy-picks` internally, `source: "discovery"`), which picks a strategy per stock and starts one paper session each.
+
+It runs at most once per trading day (claimed in `swarm_job_runs` as `discovery_autotrade`). A failed or unfinished run never claims the day, so a manual re-run later still gets handed off. Old sessions are never stopped automatically. Each hand-off is in the audit log as `discovery_autotrade`, and `GET /api/v1/discovery/autotrade` returns the settings and the last 10 hand-offs.
+
+**Requirements on the server:** `SWARM_SCHEDULER=1` (the page warns if it isn't set), automatic strategy selection on (not `STRATEGY_AUTOPICK=0`), and paper orders enabled.
+
+**Caution:** stocks are chosen on their past year and their strategy on a backtest of that same history, so the backtest looks better than it should. Judge these sessions on their forward paper results only; each pick's reason says so.
+
+Settings keys: `discovery.autotrade_enabled`, `discovery.autotrade_mix`, `discovery.autotrade_max_open`. Migration `0010_strategy_pick_source` adds `source` and `discovery_run_id` to `strategy_picks`.

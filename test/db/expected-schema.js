@@ -10,7 +10,8 @@ export const EXPECTED_MIGRATIONS = Object.freeze([
   "0006_swarm",
   "0007_discovery",
   "0008_swarm_experiments",
-  "0009_strategy_picks"
+  "0009_strategy_picks",
+  "0010_strategy_pick_source"
 ]);
 
 export const EXPECTED_TABLES = Object.freeze([
@@ -112,7 +113,7 @@ export const EXPERIMENT_COLUMNS = Object.freeze({
   swarm_job_runs: ["job", "slot", "status", "detail_json", "started_at", "finished_at"]
 });
 
-/** Exact column order of the table 0009 creates. */
+/** Exact column order of the table 0009 creates, plus the two columns 0010 appends. */
 export const STRATEGY_PICK_COLUMNS = Object.freeze({
-  strategy_picks: ["id", "job_id", "symbol", "status", "bar_interval", "outcome", "algorithm_id", "algorithm_version_id", "params_json", "reason", "selection_experiment_id", "holdout_experiment_id", "evidence_json", "session_id", "error", "created_at", "updated_at", "completed_at"]
+  strategy_picks: ["id", "job_id", "symbol", "status", "bar_interval", "outcome", "algorithm_id", "algorithm_version_id", "params_json", "reason", "selection_experiment_id", "holdout_experiment_id", "evidence_json", "session_id", "error", "created_at", "updated_at", "completed_at", "source", "discovery_run_id"]
 });

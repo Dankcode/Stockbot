@@ -2,6 +2,15 @@ import { Router } from "express";
 import { z } from "zod";
 import { AppError } from "../errors.js";
 import { asyncHandler, operatorAuth, sendData, validate } from "../middleware.js";
+import { AUTOTRADE_MIXES } from "../../discovery/autotrade.js";
+import { AUTOTRADE_MAX_OPEN_LIMIT } from "../../swarm/jobs.js";
+
+/** The daily Discovery → paper-trading hand-off settings (shared with POST /swarm/automation). */
+export const AutotradeSettingsSchema = z.object({
+  autotrade: z.boolean().optional(),
+  autotradeMix: z.enum(AUTOTRADE_MIXES).optional(),
+  autotradeMaxOpen: z.number().int().min(1).max(AUTOTRADE_MAX_OPEN_LIMIT).optional()
+}).strict();
 
 const WatchSchema = z.object({
   status: z.enum(["watching", "researching", "shortlisted", "holding", "rejected"]).optional(),
@@ -29,8 +38,33 @@ function query(request, schema) {
   return parsed.data;
 }
 
-export function discoveryRouter({ discovery, config }) {
+export function discoveryRouter({ discovery, config, swarmJobs, strategyPicks, repositories }) {
   const router = Router();
+
+  // Daily automatic paper trading of the top picks. Reads are open like the rest of
+  // Discover; the PUT goes through the global mutation guard (API token).
+  if (swarmJobs && repositories?.swarmExperiments) {
+    const autotradeStatus = async () => {
+      const settings = await swarmJobs.automation();
+      const runs = (await repositories.swarmExperiments.listJobRuns(200)).filter((row) => row.job === "discovery_autotrade").slice(0, 10);
+      return {
+        autotrade: settings.autotrade,
+        autotradeMix: settings.autotradeMix,
+        autotradeMaxOpen: settings.autotradeMaxOpen,
+        discoverySchedule: settings.discoverySchedule,
+        discoveryPreset: settings.discoveryPreset,
+        schedulerRunning: Boolean(config.swarmScheduler),
+        strategyAutopick: Boolean(strategyPicks?.enabled),
+        recent: runs.map((row) => ({ date: row.slot, status: row.status, startedAt: row.startedAt, finishedAt: row.finishedAt, ...row.detailJson }))
+      };
+    };
+    router.get("/autotrade", asyncHandler(async (_request, response) => sendData(response, await autotradeStatus())));
+    router.put("/autotrade", validate(AutotradeSettingsSchema), asyncHandler(async (request, response) => {
+      await swarmJobs.setAutomation(request.body);
+      sendData(response, await autotradeStatus());
+    }));
+  }
+
   const runQuery = z.object({ lens: z.enum(["growth", "hold"]).default("growth"), limit: z.coerce.number().int().min(1).max(1_000).default(150) }).strict();
 
   router.get("/screening", (_request, response) => sendData(response, discovery.screeningOptions()));

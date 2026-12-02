@@ -35,6 +35,8 @@ const DEFAULT_CONCURRENCY = 4;
 /** Progress is written at most this often, so a fast run does not hammer the database. */
 const PROGRESS_INTERVAL_MS = 1_000;
 const EVIDENCE_TOP = 10;
+export const PICK_SOURCES = Object.freeze(["manual", "discovery"]);
+const DISCOVERY_NOTE = " Found by the daily Discovery hand-off: the stock was chosen on its past year, so judge this session on its forward paper results, not on the backtest.";
 
 function jobStatus(picks) {
   if (picks.some((pick) => ["queued", "selecting", "confirming"].includes(pick.status))) return "running";
@@ -205,6 +207,7 @@ export function createStrategyPickService({
       decision = choosePick({ ranked, finalists, holdoutGroups, window });
     }
 
+    if (pick.source === "discovery") decision = { ...decision, reason: `${decision.reason ?? ""}${DISCOVERY_NOTE}`.trim() };
     const chosen = decision.algorithmId ? await algorithms.get(decision.algorithmId) : await resolveFallback();
     if (!chosen.version?.id) throw new AppError("ALGORITHM_VERSION_NOT_FOUND", `No version is registered for ${chosen.id}.`, 404);
     const params = { ...(chosen.params ?? {}), ...(decision.params ?? {}) };
@@ -262,12 +265,15 @@ export function createStrategyPickService({
     if (symbols.length === 0 || symbols.length > MAX_SYMBOLS_PER_JOB || !symbols.every((symbol) => SYMBOL.test(symbol))) {
       throw new AppError("VALIDATION_ERROR", `Give 1–${MAX_SYMBOLS_PER_JOB} valid symbols.`, 400);
     }
+    const source = input.source ?? "manual";
+    if (!PICK_SOURCES.includes(source)) throw new AppError("VALIDATION_ERROR", `source must be one of ${PICK_SOURCES.join(", ")}.`, 400);
+    const discoveryRunId = source === "discovery" ? input.discoveryRunId ?? null : null;
     const barInterval = input.barInterval ?? "1day";
     if (barInterval !== "1day") throw new AppError("VALIDATION_ERROR", "Automatic strategy selection tests on daily bars; barInterval must be 1day.", 400);
     const jobId = idFactory();
     const createdAt = clock();
     const rows = [];
-    for (const symbol of symbols) rows.push(await picks.create({ id: idFactory(), jobId, symbol, barInterval, createdAt }));
+    for (const symbol of symbols) rows.push(await picks.create({ id: idFactory(), jobId, symbol, barInterval, createdAt, source, discoveryRunId }));
     const options = { startNow: input.startNow !== false, includeUploads: input.includeUploads === true };
     queue = queue.then(() => runJob(rows, options)).catch(() => undefined);
     return getJob(jobId);
@@ -284,6 +290,8 @@ export function createStrategyPickService({
     request,
     getJob,
     list: (options) => picks.list(options),
+    /** Symbols with a pick in flight or a live paper session from an earlier pick. */
+    openSymbols: () => picks.openSymbols(),
     /** Jobs with work still running, newest first, so a page reload can pick the display back up. */
     async active() {
       const recent = await picks.list({ limit: 100 });

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { AppError } from "../errors.js";
 import { asyncHandler, operatorAuth, sendData, validate } from "../middleware.js";
 import { isTradingDate, nyDate, previousTradingDate } from "../../swarm/calendar.js";
+import { AutotradeSettingsSchema } from "./discovery.js";
 
 const StatusSchema = z.object({ status: z.enum(["active", "paused", "halted", "retired"]) }).strict();
 const ToggleSchema = z.object({ enabled: z.boolean() }).strict();
@@ -11,7 +12,8 @@ const PlanSchema = z.object({ plan: z.unknown(), activate: z.boolean().optional(
 const AutomationSchema = z.object({
   discoverySchedule: z.boolean().optional(),
   review: z.boolean().optional(),
-  discoveryPreset: z.string().max(64).optional()
+  discoveryPreset: z.string().max(64).optional(),
+  ...AutotradeSettingsSchema.shape
 }).strict();
 const ReviewSchema = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).strict();
 

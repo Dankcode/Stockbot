@@ -5,9 +5,9 @@ import { AutoPickResults } from "../sessions/AutoPickResults";
 import { fetchActivePickJobs, isAutopickDisabled, MAX_AUTO_SYMBOLS, requestStrategyPicks, type PickJob } from "../../lib/strategyPicks";
 import { EmptyState, ErrorState, LoadingState } from "../../components/states/DataStates";
 import {
-  applyPreset, cancelResearch, DEFAULT_PARAMS, fetchDiscoveryRun, fetchLatestDiscovery, fetchResearchConfig, fetchScreeningOptions, fetchWatchlist, removeWatch,
+  applyPreset, AUTOTRADE_MIX_LABEL, cancelResearch, DEFAULT_PARAMS, fetchAutotrade, saveAutotrade, fetchDiscoveryRun, fetchLatestDiscovery, fetchResearchConfig, fetchScreeningOptions, fetchWatchlist, removeWatch,
   requestResearch, setWatch, startDiscoveryRun, WATCH_STATUSES,
-  type DiscoveryCandidate, type DiscoveryParams, type FilterCondition, type FilterRule, type Lens, type MetricInfo, type QualityGates, type WatchEntry, type WatchStatus
+  type AutotradeMix, type AutotradeRun, type DiscoveryCandidate, type DiscoveryParams, type FilterCondition, type FilterRule, type Lens, type MetricInfo, type QualityGates, type WatchEntry, type WatchStatus
 } from "../../lib/discovery";
 import { useQuery } from "../../lib/query";
 
@@ -27,6 +27,57 @@ function CapCell({ fundamentals }: { fundamentals: DiscoveryCandidate["fundament
     return <td className="numeric discovery-unverified" title={fundamentals.marketCapNote ?? "Not in USD per US share; the market-cap limits were not applied"}>{fundamentals.reportedCurrency ?? "?"} {cap(fundamentals.marketCapReportedMillions).replace("$", "")}<small>unverified</small></td>;
   }
   return <td className="numeric" title={fundamentals?.marketCapNote ?? undefined}>{cap(fundamentals?.marketCapMillions)}</td>;
+}
+
+function describeRun(run: AutotradeRun): string {
+  if (run.status === "running") return `${run.date}: handing off…`;
+  if (run.status === "failed") return `${run.date}: failed — ${run.error ?? "unknown error"}`;
+  const sent = run.symbols?.map((entry) => entry.symbol) ?? [];
+  const open = run.skipped?.filter((entry) => entry.reason === "already_open").length ?? 0;
+  const capped = run.skipped?.filter((entry) => entry.reason === "cap").length ?? 0;
+  const parts = [sent.length ? `paper trading ${sent.join(", ")}` : "nothing new to paper trade"];
+  if (open) parts.push(`${open} already trading`);
+  if (capped) parts.push(`${capped} over the open-session limit`);
+  return `${run.date}: ${parts.join("; ")}`;
+}
+
+/** The daily hand-off: once each trading day's Discovery run finishes, its top picks are paper traded with a strategy Stockbot chooses. */
+function AutotradePanel() {
+  const status = useQuery("discovery:autotrade", fetchAutotrade, { refreshMs: 60_000, staleAfterMs: 15_000 });
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const save = async (body: Parameters<typeof saveAutotrade>[0]) => {
+    setSaving(true);
+    setError(null);
+    try { await saveAutotrade(body); await status.refetch(); } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); } finally { setSaving(false); }
+  };
+  const data = status.data;
+  if (!data) return status.error ? <div className="inline-error">Daily paper trading settings unavailable: {status.error.message}</div> : null;
+  const last = data.recent[0];
+  return (
+    <section className="panel discovery-autotrade" aria-label="Daily automatic paper trading">
+      <label className="check">
+        <input type="checkbox" checked={data.autotrade} disabled={saving || !data.strategyAutopick} onChange={(event) => save({ autotrade: event.target.checked })} />
+        <span><strong>Run daily and paper-trade the top picks</strong></span>
+      </label>
+      <label><span>Picks</span>
+        <select value={data.autotradeMix} disabled={saving} onChange={(event) => save({ autotradeMix: event.target.value as AutotradeMix })}>
+          {(Object.keys(AUTOTRADE_MIX_LABEL) as AutotradeMix[]).map((mix) => <option key={mix} value={mix}>{AUTOTRADE_MIX_LABEL[mix]}</option>)}
+        </select>
+      </label>
+      <label><span>Most open at once</span>
+        <input type="number" min={1} max={100} defaultValue={data.autotradeMaxOpen} key={data.autotradeMaxOpen} disabled={saving}
+          onBlur={(event) => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1 && value <= 100 && value !== data.autotradeMaxOpen) void save({ autotradeMaxOpen: value }); }} />
+      </label>
+      <p>
+        Discover runs at 10:00 New York time on trading days ({data.discoveryPreset} preset). When it finishes, Stockbot picks a strategy for each new stock and starts a paper session. Stocks already paper-trading are skipped; old sessions keep running.
+        {last ? <><br /><span>Last: {describeRun(last)}</span></> : null}
+      </p>
+      {!data.strategyAutopick ? <div className="inline-error">Automatic strategy selection is off on the server (STRATEGY_AUTOPICK=0), so nothing can be handed off.</div> : null}
+      {data.autotrade && !data.schedulerRunning ? <div className="inline-error">This server isn't running the daily scheduler (SWARM_SCHEDULER=1 is not set), so the daily run won't happen.</div> : null}
+      {error ? <div className="inline-error">{error}</div> : null}
+    </section>
+  );
 }
 
 const CONDITIONS: { value: FilterCondition; label: string }[] = [
@@ -172,6 +223,7 @@ function FindTab() {
   const candidates = query.data?.candidates ?? [];
   return (
     <>
+      <AutotradePanel />
       <section className="panel discovery-controls" aria-label="Discovery settings">
         <label className="discovery-preset"><span>Preset</span>
           <select value={presetId} onChange={(event) => choosePreset(event.target.value)}>

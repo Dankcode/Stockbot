@@ -17,7 +17,7 @@ import { createSwarmService } from "../../server/swarm/service.js";
 const FILL_MODEL = { slippageBps: 0, fixedCommission: 0, perShareCommission: 0, quantityPrecision: 6 };
 
 /** Real repositories, ledger, broker and swarm services on scratch SQLite with a settable clock and prices. */
-export async function experimentHarness(t, { now }) {
+export async function experimentHarness(t, { now, strategyPicks = null }) {
   const directory = await mkdtemp(join(tmpdir(), "stockbot-experiment-"));
   const client = await createClient(pathToFileURL(join(directory, "stockbot.db")).href);
   t.after(async () => { await client.close(); await rm(directory, { recursive: true, force: true }); });
@@ -40,6 +40,6 @@ export async function experimentHarness(t, { now }) {
   const review = createReviewService({ repositories, experiments, swarm, clock, idFactory });
   const discoveryCalls = [];
   const discovery = { async startRun(params) { discoveryCalls.push({ at: state.now, params }); return { id: `run-${discoveryCalls.length}` }; } };
-  const jobs = createSwarmJobs({ repositories, experiments, review, discovery, clock, logger: { error() {} } });
+  const jobs = createSwarmJobs({ repositories, experiments, review, discovery, strategyPicks, clock, logger: { error() {} } });
   return { client, repositories, state, ledger, broker, swarm, intents, experiments, review, jobs, discoveryCalls, idFactory };
 }

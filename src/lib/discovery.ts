@@ -119,3 +119,35 @@ export const removeWatch = (symbol: string) => api.delete<{ removed: boolean }>(
 export const fetchResearchConfig = () => api.get<ResearchConfig>("/discovery/research/config");
 export const requestResearch = (body: { symbol: string; question?: string; scrapers?: string[] }) => api.post<ResearchRequest>("/discovery/research", body);
 export const cancelResearch = (id: string) => api.post<ResearchRequest>(`/discovery/research/${encodeURIComponent(id)}/cancel`);
+
+export type AutotradeMix = "growth5_hold5" | "growth10" | "hold10";
+export const AUTOTRADE_MIX_LABEL: Record<AutotradeMix, string> = {
+  growth5_hold5: "Top 5 growth + top 5 hold",
+  growth10: "Top 10 by growth",
+  hold10: "Top 10 by hold"
+};
+export type AutotradeRun = {
+  date: string;
+  status: "running" | "completed" | "failed";
+  startedAt: number;
+  finishedAt: number | null;
+  runId?: string;
+  mix?: AutotradeMix;
+  jobId?: string | null;
+  openBefore?: number;
+  symbols?: { symbol: string; lens: "growth" | "hold"; rank: number; score: number }[];
+  skipped?: { symbol: string; reason: "already_open" | "cap" }[];
+  error?: string;
+};
+export type AutotradeStatus = {
+  autotrade: boolean;
+  autotradeMix: AutotradeMix;
+  autotradeMaxOpen: number;
+  discoverySchedule: boolean;
+  discoveryPreset: string;
+  schedulerRunning: boolean;
+  strategyAutopick: boolean;
+  recent: AutotradeRun[];
+};
+export const fetchAutotrade = () => api.get<AutotradeStatus>("/discovery/autotrade");
+export const saveAutotrade = (body: Partial<Pick<AutotradeStatus, "autotrade" | "autotradeMix" | "autotradeMaxOpen">>) => api.put<AutotradeStatus>("/discovery/autotrade", body);

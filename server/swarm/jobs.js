@@ -2,6 +2,8 @@
  * The swarm's daily jobs, run by the scheduler's leader on each tick:
  *
  *   10:00 ET  Discovery run (opt-in: swarm.discovery_schedule)
+ *   10:00–15:30 ET  once today's Discovery run has completed, its top picks go to
+ *             automatic strategy selection and paper trading (opt-in: discovery.autotrade_enabled)
  *   session   control arms buy their missing legs once; retired arms are sold to cash
  *   16:10 ET  equity snapshot of every arm + SPY/QQQ closes
  *   16:30 ET  review (opt-in: swarm.review_enabled), once snapshots are in
@@ -9,6 +11,7 @@
  * Trading days only (NYSE calendar). Each once-a-day job is claimed in
  * swarm_job_runs, so two processes or a restart never run it twice.
  */
+import { AUTOTRADE_DEFAULTS, AUTOTRADE_MIXES, chooseAutotradeSymbols } from "../discovery/autotrade.js";
 import { PRESETS } from "../discovery/screen.js";
 import { marketSession } from "../risk/market-hours.js";
 import { isTradingDate, nyDate, nyMinutes } from "./calendar.js";
@@ -16,15 +19,29 @@ import { isTradingDate, nyDate, nyMinutes } from "./calendar.js";
 export const AUTOMATION_SETTINGS = Object.freeze({
   discoverySchedule: "swarm.discovery_schedule",
   review: "swarm.review_enabled",
-  discoveryPreset: "swarm.discovery_preset"
+  discoveryPreset: "swarm.discovery_preset",
+  autotrade: "discovery.autotrade_enabled",
+  autotradeMix: "discovery.autotrade_mix",
+  autotradeMaxOpen: "discovery.autotrade_max_open"
 });
+const BOOLEAN_SETTINGS = new Set(["discoverySchedule", "review", "autotrade"]);
+export const AUTOTRADE_MAX_OPEN_LIMIT = 100;
 export const DISCOVERY_AT = 10 * 60;
 export const SNAPSHOT_AT = 16 * 60 + 10;
 export const REVIEW_AT = 16 * 60 + 30;
 const CLOSE = 16 * 60;
+/** No new paper sessions are handed off after this; a late run waits for the next trading day. */
+export const AUTOTRADE_UNTIL = 15 * 60 + 30;
+/** How deep into each ranked list the hand-off looks (enough to skip open symbols and still fill 10). */
+const AUTOTRADE_DEPTH = 60;
+
+function validMaxOpen(value) {
+  const number = Number(value);
+  return Number.isInteger(number) && number >= 1 && number <= AUTOTRADE_MAX_OPEN_LIMIT ? number : null;
+}
 const SNAPSHOT_RETRY_MS = 15 * 60_000;
 
-export function createSwarmJobs({ repositories, experiments, review, discovery, clock = () => Date.now(), logger = console }) {
+export function createSwarmJobs({ repositories, experiments, review, discovery, strategyPicks = null, clock = () => Date.now(), logger = console }) {
   const repo = repositories.swarmExperiments;
   const lastSnapshotAttempt = new Map();
 
@@ -34,16 +51,23 @@ export function createSwarmJobs({ repositories, experiments, review, discovery, 
     return {
       discoverySchedule: (await read(AUTOMATION_SETTINGS.discoverySchedule)) === "true",
       review: (await read(AUTOMATION_SETTINGS.review)) === "true",
-      discoveryPreset: PRESETS.some((entry) => entry.id === preset) ? preset : "balanced"
+      discoveryPreset: PRESETS.some((entry) => entry.id === preset) ? preset : "balanced",
+      autotrade: (await read(AUTOMATION_SETTINGS.autotrade)) === "true",
+      autotradeMix: AUTOTRADE_MIXES.includes(await read(AUTOMATION_SETTINGS.autotradeMix)) ? await read(AUTOMATION_SETTINGS.autotradeMix) : AUTOTRADE_DEFAULTS.mix,
+      autotradeMaxOpen: validMaxOpen(await read(AUTOMATION_SETTINGS.autotradeMaxOpen)) ?? AUTOTRADE_DEFAULTS.maxOpen
     };
   }
 
   async function setAutomation(changes, actor = "operator") {
     const at = clock();
+    // Automatic paper trading needs the daily Discovery run, so switching it on switches that on too.
+    const wanted = changes.autotrade === true ? { ...changes, discoverySchedule: true } : changes;
     for (const [field, key] of Object.entries(AUTOMATION_SETTINGS)) {
-      if (changes[field] === undefined) continue;
-      if (field === "discoveryPreset" && !PRESETS.some((entry) => entry.id === changes[field])) continue;
-      const value = field === "discoveryPreset" ? String(changes[field]) : changes[field] ? "true" : "false";
+      if (wanted[field] === undefined) continue;
+      if (field === "discoveryPreset" && !PRESETS.some((entry) => entry.id === wanted[field])) continue;
+      if (field === "autotradeMix" && !AUTOTRADE_MIXES.includes(wanted[field])) continue;
+      if (field === "autotradeMaxOpen" && validMaxOpen(wanted[field]) === null) continue;
+      const value = BOOLEAN_SETTINGS.has(field) ? (wanted[field] ? "true" : "false") : String(wanted[field]);
       await repositories.settings.set({ key, value, updatedAt: at });
     }
     const current = await automation();
@@ -75,6 +99,48 @@ export function createSwarmJobs({ repositories, experiments, review, discovery, 
     return missing;
   }
 
+  /**
+   * Today's newest completed Discovery run (scheduled or manual), or null while
+   * one is still running or none has completed today. A failed run is never
+   * used and never claims the day, so a manual re-run can still be handed off.
+   */
+  async function todaysCompletedRun(date) {
+    const today = (await repositories.discovery.listRuns(20)).filter((run) => nyDate(Number(run.createdAt)) === date);
+    if (today.some((run) => run.status === "running")) return null;
+    return today
+      .filter((run) => run.status === "completed")
+      .sort((a, b) => Number(b.completedAt) - Number(a.completedAt))[0] ?? null;
+  }
+
+  /** Picks today's symbols and starts strategy selection + paper sessions for them. */
+  async function handOff(run, settings) {
+    const [openSymbols, growth, hold] = await Promise.all([
+      strategyPicks.openSymbols(),
+      repositories.discovery.listCandidates(run.id, { lens: "growth", limit: AUTOTRADE_DEPTH }),
+      repositories.discovery.listCandidates(run.id, { lens: "hold", limit: AUTOTRADE_DEPTH })
+    ]);
+    const choice = chooseAutotradeSymbols({
+      growth, hold, mix: settings.autotradeMix, total: AUTOTRADE_DEFAULTS.total, maxOpen: settings.autotradeMaxOpen, openSymbols
+    });
+    const symbols = choice.symbols.map((entry) => entry.symbol);
+    const job = symbols.length
+      ? await strategyPicks.request({ symbols, startNow: true, source: "discovery", discoveryRunId: run.id })
+      : null;
+    const detail = {
+      runId: run.id,
+      mix: settings.autotradeMix,
+      maxOpen: settings.autotradeMaxOpen,
+      openBefore: openSymbols.length,
+      jobId: job?.jobId ?? null,
+      symbols: choice.symbols,
+      skipped: choice.skipped
+    };
+    await repositories.audit.append({
+      id: `discovery-autotrade-${run.id}-${clock()}`, at: clock(), actor: "scheduler", action: "discovery_autotrade", entity: "discovery_run", entityId: run.id, detail
+    });
+    return detail;
+  }
+
   async function tick(at = clock()) {
     const date = nyDate(at);
     if (!isTradingDate(date)) return null;
@@ -89,6 +155,14 @@ export function createSwarmJobs({ repositories, experiments, review, discovery, 
         return { runId: run.id, preset: preset.id };
       });
       if (outcome) done.push(outcome);
+    }
+
+    if (settings.autotrade && strategyPicks?.enabled && minutes >= DISCOVERY_AT && minutes < AUTOTRADE_UNTIL) {
+      const run = await todaysCompletedRun(date);
+      if (run) {
+        const outcome = await once("discovery_autotrade", date, () => handOff(run, settings));
+        if (outcome) done.push(outcome);
+      }
     }
 
     const active = await repo.listExperiments({ status: "active" });

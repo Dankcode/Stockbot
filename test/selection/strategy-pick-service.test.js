@@ -208,3 +208,26 @@ async function harnessWithSessions(t, { onStart }) {
   });
   return { service };
 }
+
+test("a Discovery hand-off is tagged with its run, says it is a forward test, and counts as open while in flight", async (t) => {
+  const { service, repositories } = await harness(t, { verdicts: {
+    selection: { "base-methods/ema-momentum": "worth-recording", "base-methods/rsi-mean-reversion": "inside-noise" },
+    holdout: { "base-methods/ema-momentum": "no-timing-edge", "base-methods/rsi-mean-reversion": "no-timing-edge" }
+  } });
+  const job = await service.request({ symbols: ["MEGA"], source: "discovery", discoveryRunId: "run-7" });
+  assert.deepEqual(await service.openSymbols(), ["MEGA"], "queued picks block a second hand-off of the same symbol");
+  await service.drain();
+  const [pick] = (await service.getJob(job.jobId)).picks;
+  assert.equal(pick.source, "discovery");
+  assert.equal(pick.discoveryRunId, "run-7");
+  assert.match(pick.reason, /forward paper results/);
+  assert.deepEqual(await service.openSymbols(), [], "the fake session has no live row, so nothing is open once the pick finishes");
+
+  const manual = await service.request({ symbols: ["OTHER"], discoveryRunId: "ignored" });
+  await service.drain();
+  const [manualPick] = (await service.getJob(manual.jobId)).picks;
+  assert.deepEqual([manualPick.source, manualPick.discoveryRunId], ["manual", null]);
+  assert.doesNotMatch(manualPick.reason ?? "", /Discovery hand-off/);
+  await assert.rejects(service.request({ symbols: ["X"], source: "robot" }), /source must be/);
+  assert.ok(repositories.strategyPicks.openSymbols);
+});

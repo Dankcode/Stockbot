@@ -24,9 +24,9 @@ export function createStrategyPicksRepository(client) {
       await client.execute(
         `INSERT INTO strategy_picks (id, job_id, symbol, status, bar_interval, outcome, algorithm_id, algorithm_version_id,
            params_json, reason, selection_experiment_id, holdout_experiment_id, evidence_json, session_id, error,
-           created_at, updated_at, completed_at)
-         VALUES (?, ?, ?, 'queued', ?, NULL, NULL, NULL, '{}', NULL, NULL, NULL, '{}', NULL, NULL, ?, ?, NULL)`,
-        [input.id, input.jobId, input.symbol, input.barInterval, input.createdAt, input.createdAt]
+           created_at, updated_at, completed_at, source, discovery_run_id)
+         VALUES (?, ?, ?, 'queued', ?, NULL, NULL, NULL, '{}', NULL, NULL, NULL, '{}', NULL, NULL, ?, ?, NULL, ?, ?)`,
+        [input.id, input.jobId, input.symbol, input.barInterval, input.createdAt, input.createdAt, input.source ?? "manual", input.discoveryRunId ?? null]
       );
       return repository.getById(input.id);
     },
@@ -55,6 +55,20 @@ export function createStrategyPicksRepository(client) {
     },
     async list({ limit } = {}) {
       return hydrateRows(await client.query("SELECT * FROM strategy_picks ORDER BY created_at DESC, id LIMIT ?", [boundedLimit(limit, 50, 250)]), JSON_FIELDS);
+    },
+    /**
+     * Symbols that already have an automatic pick in flight or a paper session
+     * that is still live (not stopped, halted or errored). The daily hand-off
+     * skips these and counts them against its open-session cap.
+     */
+    async openSymbols() {
+      const rows = await client.query(
+        `SELECT DISTINCT p.symbol FROM strategy_picks p LEFT JOIN sessions s ON s.id = p.session_id
+         WHERE p.status IN ('queued', 'selecting', 'confirming')
+            OR (p.session_id IS NOT NULL AND s.status IN ('draft', 'arming', 'running', 'paused'))
+         ORDER BY p.symbol`
+      );
+      return rows.map((row) => row.symbol);
     },
     /** Rows a crashed process left mid-flight; nothing will ever finish them. */
     async failUnfinished({ at, error }) {

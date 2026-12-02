@@ -169,7 +169,7 @@ export async function createStockbot(options = {}) {
   await discovery.recover();
   const swarmExperiments = createSwarmExperimentService({ repositories, swarm, broker, ledger, market });
   const swarmReview = createReviewService({ repositories, experiments: swarmExperiments, swarm });
-  const swarmJobs = options.swarmJobs ?? createSwarmJobs({ repositories, experiments: swarmExperiments, review: swarmReview, discovery });
+  const swarmJobs = options.swarmJobs ?? createSwarmJobs({ repositories, experiments: swarmExperiments, review: swarmReview, discovery, strategyPicks });
   const scheduler = options.swarmScheduler ?? createSwarmScheduler({ repositories, intents, jobs: swarmJobs });
   // Opt-in, so a second process (a CLI, a test, a disposable restore check) never
   // schedules work. The production supervisor sets SWARM_SCHEDULER=1, and the
