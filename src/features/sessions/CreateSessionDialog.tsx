@@ -187,7 +187,7 @@ export function CreateSessionDialog({ open, initialSymbol = "", initialRange = "
     return (
       <div className="dialog-backdrop" role="presentation" onMouseDown={onClose}>
         <section className="session-dialog" role="dialog" aria-modal="true" aria-labelledby="create-session-title" onMouseDown={(event) => event.stopPropagation()}>
-          <header><div><h2 id="create-session-title">Choosing strategies</h2><p>One paper session per symbol, each with the strategy that won its test.</p></div><button className="icon-button" type="button" aria-label="Close" onClick={onClose}><X size={16} /></button></header>
+          <header><div><h2 id="create-session-title">Choosing strategies</h2></div><button className="icon-button" type="button" aria-label="Close" onClick={onClose}><X size={16} /></button></header>
           <AutoPickResults job={pickJob} />
           <footer><button className="button secondary" type="button" onClick={onClose}>Close</button></footer>
         </section>
@@ -197,7 +197,7 @@ export function CreateSessionDialog({ open, initialSymbol = "", initialRange = "
   return (
     <div className="dialog-backdrop" role="presentation" onMouseDown={onClose}>
       <section className="session-dialog" role="dialog" aria-modal="true" aria-labelledby="create-session-title" onMouseDown={(event) => event.stopPropagation()}>
-        <header><div><h2 id="create-session-title">New session</h2><p>{auto ? "Give the symbols — Stockbot tests the strategies and picks one for each." : "Pick a strategy and the symbols it should trade."}</p></div><button className="icon-button" type="button" aria-label="Close create session" onClick={onClose}><X size={16} /></button></header>
+        <header><div><h2 id="create-session-title">New session</h2></div><button className="icon-button" type="button" aria-label="Close create session" onClick={onClose}><X size={16} /></button></header>
         {algorithms.isLoading ? <LoadingState compact title="Loading algorithms" /> : null}
         {algorithms.error ? <ErrorState compact title="Algorithms unavailable" detail={algorithms.error.message} onRetry={algorithms.refetch} /> : null}
         <form onSubmit={submit}>

@@ -1,7 +1,8 @@
 import * as React from "react";
 import { Outlet, useNavigate } from "react-router-dom";
 import { CommandPalette } from "../components/navigation/CommandPalette";
-import { Sidebar, destinations } from "../components/navigation/Sidebar";
+import { primaryDestinations } from "../components/navigation/navigation";
+import { Sidebar } from "../components/navigation/Sidebar";
 import { StatusBar } from "../components/navigation/StatusBar";
 import { invalidateQueries } from "../lib/query";
 import { useEventStream } from "../lib/useEventStream";
@@ -34,7 +35,7 @@ export function AppShell() {
       }
       if (!event.metaKey && !event.ctrlKey && !event.altKey && !isTypingTarget(event.target)) {
         const index = Number(event.key) - 1;
-        if (index >= 0 && index < destinations.length) navigate(destinations[index].path);
+        if (index >= 0 && index < primaryDestinations.length) navigate(primaryDestinations[index].path);
       }
     };
     window.addEventListener("keydown", onKeyDown);

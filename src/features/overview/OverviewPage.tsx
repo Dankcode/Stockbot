@@ -1,69 +1,76 @@
-import { Play } from "lucide-react";
+import { Plus } from "lucide-react";
+import * as React from "react";
 import { Link } from "react-router-dom";
+import { formatMoney, formatPercent } from "../../../packages/shared/format.js";
 import { BudgetMeter } from "../../components/data/BudgetMeter";
 import { EquitySparkline } from "../../components/data/EquitySparkline";
-import { Metric } from "../../components/data/Metric";
 import { Timeline } from "../../components/data/Timeline";
 import { EmptyState, ErrorState, LoadingState, StaleBadge } from "../../components/states/DataStates";
+import { Disclosure, Section } from "../../components/ui/Section";
 import { ActiveSessions } from "./ActiveSessions";
 import { PositionsTable } from "./PositionsTable";
 import { useOverviewData } from "./useOverviewData";
 
+function tone(value: number | null | undefined) {
+  return value == null || value === 0 ? "muted" : value > 0 ? "positive" : "negative";
+}
+
 export function OverviewPage() {
   const { portfolio, sessions, risk, activity } = useOverviewData();
+  const [riskOpen, setRiskOpen] = React.useState(false);
+  const data = portfolio.data;
+  const used = risk.data?.usedPercent ?? null;
+  const level = used == null ? "good" : used >= 85 ? "high" : used >= 60 ? "caution" : "good";
+
   return (
-    <div className="overview-page page-grid">
-      <section className="overview-hero panel-span" aria-label="Account overview">
-        {portfolio.isLoading ? <LoadingState title="Loading account equity" /> : null}
-        {portfolio.error && !portfolio.data ? <ErrorState detail={portfolio.error.message} onRetry={portfolio.refetch} /> : null}
-        {!portfolio.isLoading && !portfolio.error && !portfolio.data ? <EmptyState title="Portfolio unavailable" detail="No real portfolio snapshot was returned." /> : null}
-        {portfolio.data ? (
+    <div className="overview-page page-stack">
+      <section className="overview-hero" aria-label="Account">
+        {portfolio.isLoading ? <LoadingState title="Loading account" /> : null}
+        {portfolio.error && !data ? <ErrorState detail={portfolio.error.message} onRetry={portfolio.refetch} /> : null}
+        {!portfolio.isLoading && !portfolio.error && !data ? <EmptyState title="No account snapshot" /> : null}
+        {data ? (
           <>
-            <div className="overview-metrics">
-              <Metric metric="finalEquity" label="Equity" value={portfolio.data.equity} />
-              <Metric metric="dayChange" label="Day P&L" value={portfolio.data.dayChange} />
-              <Metric metric="realizedPnl" label="Realized all-time" value={portfolio.data.realizedPnl} />
+            <div className="hero-figure">
+              <span className="hero-equity">{formatMoney(data.equity)}</span>
+              <span className={`hero-change ${tone(data.dayChange)}`}>
+                {formatMoney(data.dayChange, { signed: true })}{data.dayChangePercent != null ? ` · ${formatPercent(data.dayChangePercent, { signed: true, precision: 2 })}` : ""}
+              </span>
+              {portfolio.isStale ? <StaleBadge updatedAt={portfolio.updatedAt} /> : null}
             </div>
-            <div className="overview-equity-chart">
-              {portfolio.data.equityHistory && portfolio.data.equityHistory.length > 1 ? (
-                <EquitySparkline points={portfolio.data.equityHistory} />
-              ) : (
-                <EmptyState compact title="Equity history unavailable" detail="No real equity snapshots were returned." />
-              )}
-            </div>
-            {portfolio.isStale ? <StaleBadge updatedAt={portfolio.updatedAt} /> : null}
+            <small className="hero-sub">Realized {formatMoney(data.realizedPnl, { signed: true })}</small>
+            {data.equityHistory && data.equityHistory.length > 1 ? <EquitySparkline points={data.equityHistory} /> : null}
           </>
         ) : null}
       </section>
 
-      <section className="panel overview-sessions">
-        <header className="panel-header"><h2>Active sessions</h2><Link className="panel-link" to="/sessions">All sessions</Link>{sessions.isStale ? <StaleBadge updatedAt={sessions.updatedAt} /> : null}</header>
-        {sessions.isLoading ? <LoadingState title="Loading active sessions" /> : null}
+      <Section label="Running" actions={<Link className="button ghost small" to="/sessions">All sessions</Link>}>
+        {sessions.isLoading ? <LoadingState /> : null}
         {sessions.error && !sessions.data ? <ErrorState detail={sessions.error.message} onRetry={sessions.refetch} /> : null}
-        {sessions.data?.length ? <ActiveSessions sessions={sessions.data} /> : sessions.data ? <EmptyState title="Nothing is trading" detail="Start a paper session to let a strategy trade live prices with simulated money." action={<Link className="button primary" to="/sessions?new=1"><Play size={14} /> New paper session</Link>} /> : null}
-      </section>
+        {sessions.data?.length
+          ? <ActiveSessions sessions={sessions.data} />
+          : sessions.data ? <EmptyState title="Nothing running" action={<Link className="button secondary small" to="/sessions?new=1"><Plus size={13} /> New session</Link>} /> : null}
+      </Section>
 
-      <section className="panel overview-risk">
-        <header className="panel-header"><h2>Risk budget</h2>{risk.isStale ? <StaleBadge updatedAt={risk.updatedAt} /> : null}</header>
-        {risk.isLoading ? <LoadingState title="Loading risk budget" /> : null}
-        {risk.error && !risk.data ? <ErrorState detail={risk.error.message} onRetry={risk.refetch} /> : null}
-        {risk.data?.budgets?.length ? <div className="budget-list">{risk.data.budgets.map((item) => <BudgetMeter key={item.id} item={item} />)}</div> : risk.data ? <EmptyState title="Risk budget unavailable" detail="No real risk limits were returned." /> : null}
-      </section>
+      <Section label={`Positions${data?.positions?.length ? ` · ${data.positions.length}` : ""}`}>
+        {data?.positions?.length ? <PositionsTable positions={data.positions} /> : data ? <EmptyState title="No open positions" /> : null}
+      </Section>
 
-      <section className="panel overview-positions">
-        <header className="panel-header"><h2>Open positions</h2><span>{portfolio.data?.positions?.length ?? "—"}</span></header>
-        {portfolio.isLoading ? <LoadingState title="Loading positions" /> : null}
-        {portfolio.error && !portfolio.data ? <ErrorState detail={portfolio.error.message} onRetry={portfolio.refetch} /> : null}
-        {!portfolio.isLoading && !portfolio.error && !portfolio.data ? <EmptyState title="Positions unavailable" detail="No real portfolio snapshot was returned." /> : null}
-        {portfolio.data?.positions?.length ? <PositionsTable positions={portfolio.data.positions} /> : portfolio.data ? <EmptyState title="No open positions" detail="Filled paper orders will appear here." /> : null}
-      </section>
+      {risk.data?.budgets?.length ? (
+        <section aria-label="Risk">
+          <button className="risk-line" type="button" aria-expanded={riskOpen} onClick={() => setRiskOpen((open) => !open)}>
+            <span>Risk</span>
+            <span className="budget-track"><span className={`budget-fill ${level}`} style={{ width: `${Math.max(0, Math.min(100, used ?? 0))}%` }} /></span>
+            <span className={`budget-percent ${level}`}>{formatPercent(used, { precision: 0 })} used</span>
+          </button>
+          {riskOpen ? <div className="budget-list">{risk.data.budgets.map((item) => <BudgetMeter key={item.id} item={item} />)}</div> : null}
+        </section>
+      ) : null}
 
-      <section className="panel overview-activity">
-        <header className="panel-header"><h2>Activity</h2>{activity.isStale ? <StaleBadge updatedAt={activity.updatedAt} /> : null}</header>
-        {activity.isLoading ? <LoadingState title="Loading activity" /> : null}
-        {activity.error && !activity.data ? <ErrorState detail={activity.error.message} onRetry={activity.refetch} /> : null}
-        {activity.data?.length ? <Timeline items={activity.data} /> : activity.data ? <EmptyState title="No activity" detail="Fills, blocks, risk events and state changes will appear here." /> : null}
-      </section>
+      {activity.data?.length ? (
+        <Disclosure summary={`Activity (${activity.data.length})`}>
+          <Timeline items={activity.data} />
+        </Disclosure>
+      ) : null}
     </div>
   );
 }

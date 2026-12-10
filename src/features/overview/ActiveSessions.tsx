@@ -9,10 +9,10 @@ import type { SessionSummary } from "../../lib/types";
 
 function duration(startedAt?: number | null) {
   if (!startedAt) return "—";
-  const seconds = Math.max(0, Math.floor((Date.now() - startedAt) / 1_000));
-  const hours = Math.floor(seconds / 3_600);
-  const minutes = Math.floor((seconds % 3_600) / 60);
-  return `${hours.toString().padStart(2, "0")}:${minutes.toString().padStart(2, "0")}`;
+  const minutes = Math.max(0, Math.floor((Date.now() - startedAt) / 60_000));
+  const days = Math.floor(minutes / 1_440);
+  if (days >= 1) return `${days}d`;
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 }
 
 export function ActiveSessions({ sessions }: { sessions: SessionSummary[] }) {
@@ -36,21 +36,20 @@ export function ActiveSessions({ sessions }: { sessions: SessionSummary[] }) {
 
   return (
     <div className="table-scroll">
-      <table className="data-table active-sessions-table" aria-label="Active sessions">
-        <thead><tr><th>Status</th><th>Algorithm</th><th>Symbols</th><th className="numeric">Return</th><th className="numeric">Duration</th><th className="numeric">Controls</th></tr></thead>
+      <table className="data-table" aria-label="Running sessions">
+        <thead><tr><th>Session</th><th>Symbols</th><th className="numeric">Return</th><th className="numeric">Age</th><th><span className="sr-only">Controls</span></th></tr></thead>
         <tbody>
           {sessions.map((session) => (
             <tr key={session.id}>
-              <td><StatusPill status={session.status} /></td>
-              <td><Link className="table-link" to={`/sessions/${session.id}`}><strong>{session.name}</strong></Link>{session.algorithmVersionId ? <small>{session.algorithmVersionId}</small> : null}</td>
-              <td>{session.symbols.join(", ")}</td>
+              <td><span className="session-cell"><StatusPill status={session.status} /><Link className="table-link" to={`/sessions/${session.id}`}>{session.name}</Link></span></td>
+              <td className="muted">{session.symbols.join(", ")}</td>
               <td className="numeric"><span className={(session.metrics?.returnPercent ?? 0) >= 0 ? "positive" : "negative"}>{formatMetric("returnPercent", session.metrics?.returnPercent)}</span></td>
-              <td className="numeric">{duration(session.startedAt)}</td>
-              <td className="numeric session-controls">
+              <td className="numeric muted">{duration(session.startedAt)}</td>
+              <td className="row-actions">
                 {session.status === "paused"
-                  ? <button className="icon-button" type="button" aria-label={`Resume ${session.name}`} title="Resume" disabled={busyId === session.id} onClick={() => void act(session, "resume")}><Play size={15} /></button>
-                  : <button className="icon-button" type="button" aria-label={`Pause ${session.name}`} title="Pause" disabled={busyId === session.id || session.status !== "running"} onClick={() => void act(session, "pause")}><Pause size={15} /></button>}
-                <button className="icon-button destructive" type="button" aria-label={`Stop ${session.name}`} title="Stop" disabled={busyId === session.id} onClick={() => void act(session, "stop")}><Square size={13} /></button>
+                  ? <button className="icon-button" type="button" aria-label={`Resume ${session.name}`} title="Resume" disabled={busyId === session.id} onClick={() => void act(session, "resume")}><Play size={14} /></button>
+                  : <button className="icon-button" type="button" aria-label={`Pause ${session.name}`} title="Pause" disabled={busyId === session.id || session.status !== "running"} onClick={() => void act(session, "pause")}><Pause size={14} /></button>}
+                <button className="icon-button destructive" type="button" aria-label={`Stop ${session.name}`} title="Stop" disabled={busyId === session.id} onClick={() => void act(session, "stop")}><Square size={12} /></button>
               </td>
             </tr>
           ))}

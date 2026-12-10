@@ -20,7 +20,9 @@
  *   DATABASE_URL=file:/tmp/sb/test.db PORT=4111 STOCKBOT_API_TOKEN=… \
  *     node scripts/dev/integration-server.js
  */
+import path from "node:path";
 import process from "node:process";
+import { pathToFileURL } from "node:url";
 
 import { createStockbot } from "../../server/bootstrap.js";
 import { getRangeConfig } from "../../packages/shared/ranges.js";
@@ -54,6 +56,8 @@ const UNIVERSE = Object.freeze([
  * Bars are generated from a fixed anchor, so a bar never changes once it closes.
  */
 const LIVE = process.env.SYNTHETIC_LIVE === "1";
+// The real server schedules daily jobs by default; this harness only does when asked.
+process.env.SWARM_SCHEDULER ??= "0";
 const LIVE_ANCHOR = Date.UTC(2026, 0, 1);
 const INTERVAL_MS = Object.freeze({ "1min": 60_000, "5min": 300_000, "1hour": 3_600_000, "1day": 86_400_000, "1week": 7 * 86_400_000, "1month": 2_629_746_000 });
 
@@ -131,7 +135,7 @@ function generate(spec, count, intervalMs, endTime) {
   return bars;
 }
 
-function createSyntheticMarket() {
+export function createSyntheticMarket() {
   const specs = new Map(UNIVERSE.map((entry) => [entry.symbol, entry]));
   // Anchored to a fixed instant so bar timestamps — and therefore the backtest cache key
   // — are stable for the life of the process. A moving "now" would make every repeated
@@ -241,15 +245,20 @@ function createSyntheticMarket() {
   };
 }
 
-const runtime = await createStockbot({ market: createSyntheticMarket() });
-const server = runtime.app.listen(runtime.config.port, runtime.config.host, () => {
-  process.stderr.write(`SYNTHETIC${LIVE ? " LIVE" : ""} Stockbot API on http://${runtime.config.host}:${runtime.config.port} — fabricated market data\n`);
-});
-
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.once(signal, async () => {
-    await new Promise((resolve) => server.close(resolve));
-    await runtime.close();
-    process.exit(0);
+/** Started only when run directly, so other dev scripts can import the synthetic market. */
+async function main() {
+  const runtime = await createStockbot({ market: createSyntheticMarket() });
+  const server = runtime.app.listen(runtime.config.port, runtime.config.host, () => {
+    process.stderr.write(`SYNTHETIC${LIVE ? " LIVE" : ""} Stockbot API on http://${runtime.config.host}:${runtime.config.port} — fabricated market data\n`);
   });
+
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    process.once(signal, async () => {
+      await new Promise((resolve) => server.close(resolve));
+      await runtime.close();
+      process.exit(0);
+    });
+  }
 }
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) await main();

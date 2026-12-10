@@ -34,8 +34,8 @@ export function SessionComparePage() {
   return (
     <div className="session-compare page-stack">
       <header className="page-heading"><div><Link className="back-link" to="/sessions"><ArrowLeft size={15} /> Sessions</Link><h1>Compare ({sessions.length})</h1></div></header>
-      <section className="panel"><header className="panel-header"><h2>Normalized equity</h2><span>Start = 100</span></header>{series.length ? <SessionChartPanel series={series} /> : <EmptyState title="No comparable equity curves" detail="The API returned no real equity snapshots for these sessions." />}</section>
-      <section className="panel"><header className="panel-header"><h2>Metric matrix</h2></header><MetricMatrix sessions={sessions} /></section>
+      <section className="panel"><header className="section-head"><h2>Equity (start = 100)</h2></header>{series.length ? <SessionChartPanel series={series} /> : <EmptyState title="No comparable equity curves"  />}</section>
+      <section className="panel"><header className="section-head"><h2>Metrics</h2></header><MetricMatrix sessions={sessions} /></section>
       <section className="panel"><ConfigDiff sessions={sessions} diff={comparison.data.configDiff} /></section>
     </div>
   );

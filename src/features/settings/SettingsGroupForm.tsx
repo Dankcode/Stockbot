@@ -59,7 +59,7 @@ export function SettingsGroupForm({ group, encryptionReady, onSaved }: {
   const containsSecrets = group.fields.some((field) => field.secret);
   return (
     <section className="panel settings-section settings-editor">
-      <header className="panel-header"><h2>{containsSecrets ? <LockKeyhole size={17} /> : <SlidersHorizontal size={17} />}{group.label}</h2></header>
+      <header className="section-head"><h2>{containsSecrets ? <LockKeyhole size={17} /> : <SlidersHorizontal size={17} />}{group.label}</h2></header>
       {!encryptionReady && containsSecrets ? <p className="settings-warning" role="status">Secret storage is locked until the server encryption key is configured.</p> : null}
       <form onSubmit={save}>
         <div className="settings-field-list">

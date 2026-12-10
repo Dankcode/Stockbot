@@ -13,7 +13,9 @@
  */
 import crypto from "node:crypto";
 
+import breakoutModule from "../../algorithms/donchian-breakout.js";
 import { AppError } from "../http/errors.js";
+import { paramsKey, recordWin, shouldRetune, testSetting, tuneBreakout } from "./breakout-tuner.js";
 import { buildExperimentPlan, indexPairings } from "../experiments/plan.js";
 import {
   FALLBACK_STRATEGY_IDS,
@@ -36,6 +38,12 @@ const DEFAULT_CONCURRENCY = 4;
 const PROGRESS_INTERVAL_MS = 1_000;
 const EVIDENCE_TOP = 10;
 export const PICK_SOURCES = Object.freeze(["manual", "discovery"]);
+/** tournament: every eligible method competes. breakout: the Donchian breakout, fitted to the stock. */
+export const PICK_STRATEGIES = Object.freeze(["tournament", "breakout"]);
+const BREAKOUT_ID = /(^|\/)donchian-breakout$/;
+/** Wins per breakout setting across every fit so far; it only breaks ties between equally good settings. */
+export const BREAKOUT_PROFILE_KEY = "discovery.breakout_profile";
+const LIVE_SESSION = new Set(["draft", "arming", "running", "paused"]);
 const DISCOVERY_NOTE = " Found by the daily Discovery hand-off: the stock was chosen on its past year, so judge this session on its forward paper results, not on the backtest.";
 
 function jobStatus(picks) {
@@ -131,7 +139,44 @@ export function createStrategyPickService({
     throw new AppError("STRATEGY_FALLBACK_MISSING", "No buy-and-hold method is installed to fall back to.", 500);
   }
 
-  async function processPick(pick, { startNow, includeUploads }) {
+  async function breakoutAlgorithm(methods) {
+    const method = (methods ?? []).find((entry) => BREAKOUT_ID.test(entry.id) && (entry.role ?? "strategy") === "strategy" && entry.enabled !== false);
+    if (!method) throw new AppError("BREAKOUT_MISSING", "The Donchian breakout strategy is not installed or is disabled.", 404);
+    return algorithms.get(method.id);
+  }
+
+  async function breakoutProfile() {
+    try {
+      const raw = (await repositories.settings?.get(BREAKOUT_PROFILE_KEY))?.value;
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  async function learnBreakout(params) {
+    if (!repositories.settings?.set) return;
+    const profile = recordWin(await breakoutProfile(), params);
+    await repositories.settings.set({ key: BREAKOUT_PROFILE_KEY, value: JSON.stringify(profile), updatedAt: clock() });
+  }
+
+  /** Fits the breakout to one stock's history; returns a decision shaped like choosePick's. */
+  async function breakoutDecision(history, window, evidence) {
+    const fit = tuneBreakout({ bars: history.bars, algorithm: breakoutModule, window, profile: await breakoutProfile() });
+    evidence.method = "breakout";
+    evidence.breakout = {
+      ranked: fit.ranked.slice(0, EVIDENCE_TOP),
+      holdout: fit.holdout,
+      holdSelection: fit.evidence.holdSelection,
+      holdHoldout: fit.evidence.holdHoldout,
+      tested: fit.evidence.tested,
+      confirmed: fit.confirmed
+    };
+    if (fit.outcome === "selected") await learnBreakout(fit.params);
+    return { outcome: fit.outcome, algorithmId: null, params: fit.params ?? {}, reason: fit.reason };
+  }
+
+  async function processPick(pick, { startNow, includeUploads, strategy = "tournament" }) {
     const symbol = pick.symbol;
     const update = (changes) => picks.update(pick.id, changes, clock());
     const startedAt = clock();
@@ -167,7 +212,11 @@ export function createStrategyPickService({
     let decision;
     let selectionExperimentId = null;
     let holdoutExperimentId = null;
-    if (!window) {
+    const breakout = strategy === "breakout" ? await breakoutAlgorithm(methods) : null;
+    if (breakout && window) {
+      decision = await breakoutDecision(history, window, evidence);
+      if (decision.outcome === "selected") decision = { ...decision, algorithmId: breakout.id };
+    } else if (!window) {
       decision = {
         outcome: "fallback",
         algorithmId: null,
@@ -274,9 +323,87 @@ export function createStrategyPickService({
     const createdAt = clock();
     const rows = [];
     for (const symbol of symbols) rows.push(await picks.create({ id: idFactory(), jobId, symbol, barInterval, createdAt, source, discoveryRunId }));
-    const options = { startNow: input.startNow !== false, includeUploads: input.includeUploads === true };
+    const strategy = input.strategy ?? "tournament";
+    if (!PICK_STRATEGIES.includes(strategy)) throw new AppError("VALIDATION_ERROR", `strategy must be one of ${PICK_STRATEGIES.join(", ")}.`, 400);
+    const options = { startNow: input.startNow !== false, includeUploads: input.includeUploads === true, strategy };
     queue = queue.then(() => runJob(rows, options)).catch(() => undefined);
     return getJob(jobId);
+  }
+
+  /** Net filled quantity a session holds, from its own order ledger. */
+  async function heldQuantity(sessionId) {
+    const orders = await supervisor.getOrders(sessionId);
+    let qty = 0;
+    for (const order of orders) {
+      const filled = (order.fills ?? []).reduce((sum, fill) => sum + Number(fill.qty ?? 0), 0);
+      qty += order.side === "sell" ? -filled : filled;
+    }
+    return Math.abs(qty) < 1e-9 ? 0 : qty;
+  }
+
+  /**
+   * The weekly re-fit. Each live breakout session from the Discovery hand-off is fitted
+   * again on its newest bars. When it holds no position and a new setting clearly tests
+   * better than its current one on the same fresh holdout, it is stopped and replaced by
+   * a session with the new setting; the pick row follows the new session. A session in
+   * a trade is never touched; it is looked at again next week.
+   */
+  async function retuneOne(pick) {
+    const row = { symbol: pick.symbol, pickId: pick.id, sessionId: pick.sessionId, from: paramsKey(pick.paramsJson ?? {}) };
+    // supervisor.get returns { session, metrics }.
+    const session = (await supervisor.get(pick.sessionId).catch(() => null))?.session ?? null;
+    if (!session || !LIVE_SESSION.has(session.status)) return { ...row, action: "skipped", why: "session not live" };
+    if ((await heldQuantity(pick.sessionId)) !== 0) return { ...row, action: "kept", why: "in a position" };
+    const history = await market.getBars(pick.symbol, "3M", { minBars: lookbackBars });
+    const window = splitWindow(history?.source === "unavailable" ? [] : history?.bars);
+    if (!window) return { ...row, action: "kept", why: "not enough history" };
+    const fit = tuneBreakout({ bars: history.bars, algorithm: breakoutModule, window, profile: await breakoutProfile() });
+    const current = testSetting({ bars: history.bars, algorithm: breakoutModule, params: { ...pick.paramsJson }, window: window.holdout });
+    if (fit.outcome !== "selected" || !shouldRetune({ current, candidate: fit.confirmed })) {
+      return { ...row, action: "kept", why: fit.outcome === "selected" ? "no clearly better setting" : "no setting made money on the holdout", currentSharpe: current?.sharpe ?? null };
+    }
+    const algorithm = await algorithms.get(pick.algorithmId);
+    const params = { ...(algorithm.params ?? {}), ...fit.params };
+    await supervisor.stop(pick.sessionId);
+    let next = await supervisor.create({
+      accountId,
+      name: `Auto · ${algorithm.name} — ${pick.symbol}`,
+      mode: "paper",
+      algorithmVersionId: algorithm.version.id,
+      symbols: [pick.symbol],
+      barInterval: pick.barInterval,
+      params
+    });
+    next = await supervisor.start(next.id);
+    await learnBreakout(fit.params);
+    const evidence = pick.evidenceJson ?? {};
+    const retunes = [...(evidence.retunes ?? []), { at: clock(), from: row.from, to: paramsKey(fit.params), oldSessionId: pick.sessionId, sessionId: next.id, currentSharpe: current?.sharpe ?? null, newSharpe: fit.confirmed.sharpe }];
+    await picks.update(pick.id, { sessionId: next.id, params, algorithmVersionId: algorithm.version.id, reason: `Re-fitted ${new Date(clock()).toISOString().slice(0, 10)}. ${fit.reason}`, evidence: { ...evidence, retunes, breakout: { ...(evidence.breakout ?? {}), confirmed: fit.confirmed } } }, clock());
+    return { ...row, action: "retuned", to: paramsKey(fit.params), sessionId: next.id };
+  }
+
+  async function retuneBreakout() {
+    const rows = (await picks.list({ limit: 250 })).filter((pick) =>
+      pick.source === "discovery" && pick.status === "completed" && pick.outcome === "selected" && pick.sessionId && BREAKOUT_ID.test(pick.algorithmId ?? "")
+    );
+    const work = async () => {
+      const results = [];
+      for (const pick of rows) {
+        try {
+          results.push(await retuneOne(pick));
+        } catch (cause) {
+          results.push({ symbol: pick.symbol, pickId: pick.id, action: "failed", why: cause?.message ?? String(cause) });
+        }
+      }
+      return results;
+    };
+    const run = queue.then(work);
+    queue = run.catch(() => undefined);
+    const results = await run;
+    const count = (action) => results.filter((entry) => entry.action === action).length;
+    const summary = { checked: results.length, retuned: count("retuned"), kept: count("kept"), skipped: count("skipped"), failed: count("failed"), results };
+    await repositories.audit?.append?.({ id: `breakout-retune-${clock()}`, at: clock(), actor: "scheduler", action: "breakout_retune", entity: "strategy_picks", entityId: null, detail: summary });
+    return summary;
   }
 
   async function getJob(jobId) {
@@ -289,6 +416,7 @@ export function createStrategyPickService({
     enabled,
     request,
     getJob,
+    retuneBreakout,
     list: (options) => picks.list(options),
     /** Symbols with a pick in flight or a live paper session from an earlier pick. */
     openSymbols: () => picks.openSymbols(),

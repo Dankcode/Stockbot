@@ -33,7 +33,7 @@ export function OperatorTokenForm() {
 
   return (
     <section className="panel settings-section operator-token-panel">
-      <header className="panel-header">
+      <header className="section-head">
         <h2><KeyRound size={17} /> API mutation token</h2>
         <span className={configured ? "positive" : "muted"}>{configured ? "Session token set" : "Not set"}</span>
       </header>

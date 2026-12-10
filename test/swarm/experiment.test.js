@@ -46,24 +46,32 @@ test("the control buys SPY and QQQ once at the start, then never trades again", 
   assert.deepEqual(orders.map((order) => `${order.side} ${order.symbol}`).sort(), ["buy QQQ", "buy SPY"], "two buys, no sells, ever");
 });
 
-test("Discovery runs once per trading day at 10:00 ET, only when switched on, never on a holiday or weekend", async (t) => {
+test("Discovery runs once per trading day from 10:00 ET, only when switched on; a day the server missed is caught up", async (t) => {
   const h = await experimentHarness(t, { now: nyInstant("2026-11-25", 10, 5) });
   await h.jobs.tick(h.state.now);
   assert.equal(h.discoveryCalls.length, 0, "off by default");
   await h.jobs.setAutomation({ discoverySchedule: true });
-  for (const [date, hour, minute] of [["2026-11-25", 9, 59], ["2026-11-26", 10, 30], ["2026-11-28", 10, 30], ["2026-11-25", 16, 5]]) {
+  for (const [date, hour, minute] of [["2026-11-25", 10, 5], ["2026-11-25", 16, 5], ["2026-11-26", 10, 30], ["2026-11-27", 9, 59]]) {
     h.state.now = nyInstant(date, hour, minute);
     await h.jobs.tick(h.state.now);
   }
-  assert.equal(h.discoveryCalls.length, 0, "before 10:00, Thanksgiving, Saturday and after the close all skip");
+  assert.equal(h.discoveryCalls.length, 1, "Wednesday once; after the close, Thanksgiving and Friday before 10:00 all still count as Wednesday");
   for (const minute of [0, 1, 30]) {
     h.state.now = nyInstant("2026-11-27", 10, minute);
     await h.jobs.tick(h.state.now);
   }
-  assert.equal(h.discoveryCalls.length, 1, "exactly once on a trading day");
+  h.state.now = nyInstant("2026-11-28", 10, 30);
+  await h.jobs.tick(h.state.now);
+  assert.equal(h.discoveryCalls.length, 2, "exactly once for Friday; Saturday is Friday's slot");
   assert.deepEqual(h.discoveryCalls[0].params, {}, "the balanced preset");
   const [job] = await h.repositories.swarmExperiments.listJobRuns(5);
-  assert.deepEqual([job.job, job.slot, job.status, job.detailJson.runId], ["discovery", "2026-11-27", "completed", "run-1"]);
+  assert.deepEqual([job.job, job.slot, job.status, job.detailJson.runId], ["discovery", "2026-11-27", "completed", "run-2"]);
+
+  const late = await experimentHarness(t, { now: nyInstant("2026-11-30", 3, 0) });
+  await late.jobs.setAutomation({ discoverySchedule: true });
+  await late.jobs.tick(late.state.now);
+  const [catchUp] = await late.repositories.swarmExperiments.listJobRuns(5);
+  assert.deepEqual([catchUp.slot, catchUp.detailJson.catchUp], ["2026-11-27", true], "Monday before the open catches up Friday, which the server missed");
 });
 
 test("after the close every arm gets an equity snapshot and SPY/QQQ closes are stored", async (t) => {

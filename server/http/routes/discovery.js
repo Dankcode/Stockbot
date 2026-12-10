@@ -3,13 +3,14 @@ import { z } from "zod";
 import { AppError } from "../errors.js";
 import { asyncHandler, operatorAuth, sendData, validate } from "../middleware.js";
 import { AUTOTRADE_MIXES } from "../../discovery/autotrade.js";
-import { AUTOTRADE_MAX_OPEN_LIMIT } from "../../swarm/jobs.js";
+import { AUTOTRADE_MAX_OPEN_LIMIT, AUTOTRADE_STRATEGIES } from "../../swarm/jobs.js";
 
 /** The daily Discovery → paper-trading hand-off settings (shared with POST /swarm/automation). */
 export const AutotradeSettingsSchema = z.object({
   autotrade: z.boolean().optional(),
   autotradeMix: z.enum(AUTOTRADE_MIXES).optional(),
-  autotradeMaxOpen: z.number().int().min(1).max(AUTOTRADE_MAX_OPEN_LIMIT).optional()
+  autotradeMaxOpen: z.number().int().min(1).max(AUTOTRADE_MAX_OPEN_LIMIT).optional(),
+  autotradeStrategy: z.enum(AUTOTRADE_STRATEGIES).optional()
 }).strict();
 
 const WatchSchema = z.object({
@@ -46,11 +47,15 @@ export function discoveryRouter({ discovery, config, swarmJobs, strategyPicks, r
   if (swarmJobs && repositories?.swarmExperiments) {
     const autotradeStatus = async () => {
       const settings = await swarmJobs.automation();
-      const runs = (await repositories.swarmExperiments.listJobRuns(200)).filter((row) => row.job === "discovery_autotrade").slice(0, 10);
+      const jobRuns = await repositories.swarmExperiments.listJobRuns(200);
+      const runs = jobRuns.filter((row) => row.job === "discovery_autotrade").slice(0, 10);
+      const retune = jobRuns.find((row) => row.job === "breakout_retune") ?? null;
       return {
         autotrade: settings.autotrade,
         autotradeMix: settings.autotradeMix,
         autotradeMaxOpen: settings.autotradeMaxOpen,
+        autotradeStrategy: settings.autotradeStrategy,
+        lastRetune: retune ? { week: retune.slot, status: retune.status, finishedAt: retune.finishedAt, checked: retune.detailJson?.checked ?? 0, retuned: retune.detailJson?.retuned ?? 0, kept: retune.detailJson?.kept ?? 0 } : null,
         discoverySchedule: settings.discoverySchedule,
         discoveryPreset: settings.discoveryPreset,
         schedulerRunning: Boolean(config.swarmScheduler),

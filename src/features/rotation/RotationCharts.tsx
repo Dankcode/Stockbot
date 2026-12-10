@@ -38,7 +38,7 @@ export function LineChart({ series, times, height = 200, format, bands, zero = f
   const margin = { left: 48, right: 12, top: 10, bottom: 22 };
   const count = times.length;
   const measured = series.flatMap((item) => item.values).filter((value): value is number => value !== null && Number.isFinite(value));
-  if (count < 2 || measured.length === 0) return <div ref={ref} className="rl-chart" style={{ height }} />;
+  if (count < 2 || measured.length === 0) return <div ref={ref} className="lc-chart" style={{ height }} />;
   let low = Math.min(...measured);
   let high = Math.max(...measured);
   if (zero) { low = Math.min(low, 0); high = Math.max(high, 0); }
@@ -61,7 +61,7 @@ export function LineChart({ series, times, height = 200, format, bands, zero = f
     for (let index = 1; index <= count; index += 1) {
       if (index === count || bands[index] !== bands[start]) {
         if (bands[start] !== null) {
-          bandRects.push(<rect key={start} x={x(start)} y={margin.top} width={Math.max(1, x(index - 1) - x(start))} height={height - margin.top - margin.bottom} className={`rl-band ${bands[start] ? "on" : "off"}`} />);
+          bandRects.push(<rect key={start} x={x(start)} y={margin.top} width={Math.max(1, x(index - 1) - x(start))} height={height - margin.top - margin.bottom} className={`lc-band ${bands[start] ? "on" : "off"}`} />);
         }
         start = index;
       }
@@ -77,38 +77,38 @@ export function LineChart({ series, times, height = 200, format, bands, zero = f
     return null;
   });
   return (
-    <div ref={ref} className="rl-chart" style={{ height }}>
+    <div ref={ref} className="lc-chart" style={{ height }}>
       <svg width={width} height={height} role="img" aria-label={label}>
         {bandRects}
         {niceTicks(low, high).map((tick) => (
           <g key={tick}>
-            <line x1={margin.left} x2={width - margin.right} y1={y(tick)} y2={y(tick)} className="rl-tick" />
-            <text x={margin.left - 8} y={y(tick) + 3} className="rl-axis" textAnchor="end">{format(tick)}</text>
+            <line x1={margin.left} x2={width - margin.right} y1={y(tick)} y2={y(tick)} className="lc-tick" />
+            <text x={margin.left - 8} y={y(tick) + 3} className="lc-axis" textAnchor="end">{format(tick)}</text>
           </g>
         ))}
-        <line x1={margin.left} x2={width - margin.right} y1={height - margin.bottom} y2={height - margin.bottom} className="rl-baseline" />
+        <line x1={margin.left} x2={width - margin.right} y1={height - margin.bottom} y2={height - margin.bottom} className="lc-baseline" />
         {dates.map((index) => (
-          <text key={index} x={x(index)} y={height - 6} className="rl-axis" textAnchor={index === 0 ? "start" : "middle"}>
+          <text key={index} x={x(index)} y={height - 6} className="lc-axis" textAnchor={index === 0 ? "start" : "middle"}>
             {new Date(times[index]).toISOString().slice(0, 7)}
           </text>
         ))}
-        {area && series[0] ? <path d={`${path(series[0].values)}L${x(count - 1)} ${y(0)}L${x(0)} ${y(0)}Z`} className="rl-area" /> : null}
-        {series.map((item) => <path key={item.className} d={path(item.values)} className={`rl-line ${item.className}`} />)}
-        {last.map((point) => point && point.item.dot ? <circle key={point.item.className} cx={x(point.index)} cy={y(point.value)} r={2.6} className="rl-dot" /> : null)}
+        {area && series[0] ? <path d={`${path(series[0].values)}L${x(count - 1)} ${y(0)}L${x(0)} ${y(0)}Z`} className="lc-area" /> : null}
+        {series.map((item) => <path key={item.className} d={path(item.values)} className={`lc-line ${item.className}`} />)}
+        {last.map((point) => point && point.item.dot ? <circle key={point.item.className} cx={x(point.index)} cy={y(point.value)} r={2.6} className="lc-dot" /> : null)}
       </svg>
     </div>
   );
 }
 
 export function Sparkline({ values }: { values: number[] }) {
-  if (values.length < 2) return <span className="rl-spark-empty">—</span>;
+  if (values.length < 2) return <span className="lc-spark-empty">—</span>;
   const width = 72;
   const height = 18;
   const low = Math.min(...values);
   const high = Math.max(...values);
   const d = values.map((value, index) => `${index ? "L" : "M"}${(0.5 + (index / (values.length - 1)) * (width - 1)).toFixed(1)} ${(height - 1 - ((value - low) / (high - low || 1)) * (height - 2)).toFixed(1)}`).join("");
   return (
-    <svg className="rl-spark" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+    <svg className="lc-spark" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
       <path d={d} className={values[values.length - 1] < 1 ? "down" : undefined} />
     </svg>
   );

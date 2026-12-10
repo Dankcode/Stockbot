@@ -133,16 +133,24 @@ export type AutotradeRun = {
   finishedAt: number | null;
   runId?: string;
   mix?: AutotradeMix;
+  strategy?: AutotradeStrategy;
   jobId?: string | null;
   openBefore?: number;
   symbols?: { symbol: string; lens: "growth" | "hold"; rank: number; score: number }[];
   skipped?: { symbol: string; reason: "already_open" | "cap" }[];
   error?: string;
 };
+export type AutotradeStrategy = "breakout" | "tournament";
+export const AUTOTRADE_STRATEGY_LABEL: Record<AutotradeStrategy, string> = {
+  breakout: "Breakout, fitted per stock",
+  tournament: "Best of all strategies"
+};
 export type AutotradeStatus = {
   autotrade: boolean;
   autotradeMix: AutotradeMix;
   autotradeMaxOpen: number;
+  autotradeStrategy: AutotradeStrategy;
+  lastRetune: { week: string; status: string; finishedAt: number | null; checked: number; retuned: number; kept: number } | null;
   discoverySchedule: boolean;
   discoveryPreset: string;
   schedulerRunning: boolean;
@@ -150,4 +158,4 @@ export type AutotradeStatus = {
   recent: AutotradeRun[];
 };
 export const fetchAutotrade = () => api.get<AutotradeStatus>("/discovery/autotrade");
-export const saveAutotrade = (body: Partial<Pick<AutotradeStatus, "autotrade" | "autotradeMix" | "autotradeMaxOpen">>) => api.put<AutotradeStatus>("/discovery/autotrade", body);
+export const saveAutotrade = (body: Partial<Pick<AutotradeStatus, "autotrade" | "autotradeMix" | "autotradeMaxOpen" | "autotradeStrategy">>) => api.put<AutotradeStatus>("/discovery/autotrade", body);

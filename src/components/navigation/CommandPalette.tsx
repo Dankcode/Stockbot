@@ -1,19 +1,14 @@
-import { Bot, ChartNoAxesCombined, CircleGauge, Settings, TimerReset } from "lucide-react";
+import { Bot, ChartNoAxesCombined, TimerReset } from "lucide-react";
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
 import { api, listFrom } from "../../lib/api";
 import { useQuery } from "../../lib/query";
 import type { Algorithm, SessionSummary } from "../../lib/types";
+import { allDestinations } from "./navigation";
 
 type Command = { id: string; label: string; detail: string; path: string; icon: React.ComponentType<{ size?: number }> };
 
-const routeCommands: Command[] = [
-  { id: "overview", label: "Overview", detail: "Current account and bot state", path: "/", icon: CircleGauge },
-  { id: "markets", label: "Markets", detail: "Quotes and charts", path: "/markets", icon: ChartNoAxesCombined },
-  { id: "strategies", label: "Strategies", detail: "Algorithm library", path: "/strategies", icon: Bot },
-  { id: "sessions", label: "Sessions", detail: "History and comparisons", path: "/sessions", icon: TimerReset },
-  { id: "settings", label: "Settings", detail: "Account, data, risk and alerts", path: "/settings", icon: Settings }
-];
+const routeCommands: Command[] = allDestinations.map(({ path, label, detail, icon }) => ({ id: path, label, detail, path, icon }));
 
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const navigate = useNavigate();

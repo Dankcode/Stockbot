@@ -7,7 +7,7 @@ test("operator API: create an experiment, read it, toggle automation; agents and
   const hub = await bootStockbot(t);
   assert.equal((await hub.call("GET", "/swarm/experiments")).status, 401);
   const automation = await hub.operator("GET", "/swarm/automation");
-  assert.deepEqual(automation.data, { discoverySchedule: false, review: false, discoveryPreset: "balanced", autotrade: false, autotradeMix: "growth5_hold5", autotradeMaxOpen: 30 });
+  assert.deepEqual(automation.data, { discoverySchedule: false, review: false, discoveryPreset: "balanced", autotrade: false, autotradeMix: "growth5_hold5", autotradeMaxOpen: 30, autotradeStrategy: "breakout" });
   const created = await hub.operator("POST", "/swarm/experiments", { name: "disc" });
   assert.equal(created.status, 201, JSON.stringify(created.error));
   assert.deepEqual(created.data.agents, ["disc-growth", "disc-hold"]);
@@ -25,7 +25,7 @@ test("operator API: create an experiment, read it, toggle automation; agents and
   assert.equal((await hub.operator("GET", "/swarm/experiments/nope")).status, 404);
 
   const on = await hub.operator("POST", "/swarm/automation", { discoverySchedule: true, review: true });
-  assert.deepEqual(on.data, { discoverySchedule: true, review: true, discoveryPreset: "balanced", autotrade: false, autotradeMix: "growth5_hold5", autotradeMaxOpen: 30 });
+  assert.deepEqual(on.data, { discoverySchedule: true, review: true, discoveryPreset: "balanced", autotrade: false, autotradeMix: "growth5_hold5", autotradeMaxOpen: 30, autotradeStrategy: "breakout" });
   assert.equal((await hub.operator("POST", "/swarm/automation", { bogus: 1 })).status, 400);
   const forced = await hub.operator("POST", "/swarm/experiments/disc/review", {});
   assert.equal(forced.status, 200, JSON.stringify(forced.error));
@@ -44,6 +44,10 @@ test("Discover autotrade API: switching it on also schedules Discovery; status i
   assert.deepEqual([on.data.autotrade, on.data.discoverySchedule, on.data.autotradeMix, on.data.autotradeMaxOpen], [true, true, "hold10", 12]);
   assert.equal((await hub.operator("PUT", "/discovery/autotrade", { autotradeMix: "everything" })).status, 400);
   assert.equal((await hub.operator("PUT", "/discovery/autotrade", { autotradeMaxOpen: 0 })).status, 400);
+  assert.equal((await hub.operator("PUT", "/discovery/autotrade", { autotradeStrategy: "magic" })).status, 400);
+  const tournament = await hub.operator("PUT", "/discovery/autotrade", { autotradeStrategy: "tournament" });
+  assert.equal(tournament.data.autotradeStrategy, "tournament");
+  assert.equal(tournament.data.lastRetune, null);
   assert.equal((await hub.operator("PUT", "/discovery/autotrade", { review: true })).status, 400, "only autotrade fields here");
   const viaSwarm = await hub.operator("POST", "/swarm/automation", { autotrade: false });
   assert.equal(viaSwarm.data.autotrade, false);

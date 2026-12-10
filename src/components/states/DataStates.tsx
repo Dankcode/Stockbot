@@ -1,4 +1,4 @@
-import { AlertTriangle, Inbox, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import type * as React from "react";
 
 type StateProps = {
@@ -8,23 +8,21 @@ type StateProps = {
   action?: React.ReactNode;
 };
 
-export function LoadingState({ title = "Loading", compact = false }: Partial<StateProps>) {
+export function LoadingState({ title = "Loading", compact = true }: Partial<StateProps>) {
   return (
     <div className={`data-state loading-state${compact ? " compact" : ""}`} role="status" aria-label={title}>
       <div className="skeleton-line wide" />
       <div className="skeleton-line" />
-      {!compact ? <div className="skeleton-line short" /> : null}
       <span className="sr-only">{title}</span>
     </div>
   );
 }
 
-export function EmptyState({ title, detail, compact = false, action }: StateProps) {
+/** One quiet line. The detail is a tooltip unless it is short. */
+export function EmptyState({ title, detail, compact = true, action }: StateProps) {
   return (
-    <div className={`data-state${compact ? " compact" : ""}`}>
-      <Inbox aria-hidden="true" />
+    <div className={`data-state${compact ? " compact" : ""}`} title={detail}>
       <strong>{title}</strong>
-      {detail ? <span>{detail}</span> : null}
       {action ? <div className="data-state-action">{action}</div> : null}
     </div>
   );
@@ -33,17 +31,16 @@ export function EmptyState({ title, detail, compact = false, action }: StateProp
 export function ErrorState({
   title = "Data unavailable",
   detail,
-  compact = false,
+  compact = true,
   onRetry
 }: Partial<StateProps> & { onRetry?: () => void }) {
   return (
     <div className={`data-state error-state${compact ? " compact" : ""}`} role="alert">
-      <AlertTriangle aria-hidden="true" />
       <strong>{title}</strong>
       {detail ? <span>{detail}</span> : null}
       {onRetry ? (
         <button className="button secondary small" type="button" onClick={onRetry}>
-          <RefreshCw size={14} /> Retry
+          <RefreshCw size={13} /> Retry
         </button>
       ) : null}
     </div>

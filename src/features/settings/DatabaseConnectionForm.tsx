@@ -250,7 +250,7 @@ export function DatabaseConnectionForm({ settings, isLoading, error, isStale, up
 
   return (
     <section className="panel settings-section settings-editor database-connection-panel">
-      <header className="panel-header">
+      <header className="section-head">
         <h2><Database size={17} /> Database connection</h2>
         <div className="database-panel-status">
           {isStale ? <StaleBadge updatedAt={updatedAt} /> : null}

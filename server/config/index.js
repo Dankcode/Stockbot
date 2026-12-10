@@ -107,7 +107,10 @@ export function loadConfig() {
     priceSanityPercent: number("PRICE_SANITY_PERCENT", 10, { min: 0.1, max: 100 }),
     settleDelayMs: integer("BAR_SETTLE_DELAY_MS", 2_000, { min: 0, max: 60_000 }),
     restartRunningSessions: bool("RESTART_RUNNING_SESSIONS", false),
-    swarmScheduler: bool("SWARM_SCHEDULER", false),
+    // On by default: the daily Discovery run and its paper-trading hand-off only happen
+    // while the scheduler runs. A lease keeps a second process from running jobs twice.
+    // SWARM_SCHEDULER=0 turns it off (tests, a read-only replica).
+    swarmScheduler: bool("SWARM_SCHEDULER", true),
     quoteFutureSkewMs: integer("QUOTE_FUTURE_SKEW_MS", 1_000, { min: 0, max: 60_000 }),
     settingsEncryptionKey: secret("STOCKBOT_SETTINGS_KEY"),
     researchWebSources: record("RESEARCH_WEB_SOURCES_JSON"),
